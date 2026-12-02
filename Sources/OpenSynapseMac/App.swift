@@ -16,6 +16,31 @@ enum DockPresence {
         NSApp.setActivationPolicy(.regular)
         NSApp.unhide(nil)
     }
+
+    /// Captured from a SwiftUI view, because AppKit callbacks such as a Dock icon click have no
+    /// SwiftUI environment to open a window from.
+    @MainActor static var openWindow: OpenWindowAction?
+
+    /// Brings the main window forward, opening a new one when it was closed.
+    @MainActor static func showMainWindow() {
+        show()
+        if let window = NSApp.windows.first(where: { $0.canBecomeMain && $0.identifier?.rawValue.hasPrefix("main") == true }) {
+            if window.isMiniaturized { window.deminiaturize(nil) }
+            window.makeKeyAndOrderFront(nil)
+        } else {
+            openWindow?(id: "main")
+        }
+        NSApp.activate(ignoringOtherApps: true)
+    }
+}
+
+/// Keeps the scene's window opener available to `DockPresence`.
+private struct CapturesOpenWindow: ViewModifier {
+    @Environment(\.openWindow) private var openWindow
+
+    func body(content: Content) -> some View {
+        content.onAppear { DockPresence.openWindow = openWindow }
+    }
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -40,11 +65,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
-    /// Launching the app again from Finder or Spotlight while it sits in the menu bar.
+    /// A Dock icon click, or launching the app again from Finder or Spotlight. SwiftUI does not
+    /// open a window here by itself once the main window was closed, so open it explicitly.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        DockPresence.show()
-        NSApp.activate(ignoringOtherApps: true)
-        return true
+        DockPresence.showMainWindow()
+        return false
     }
 }
 
@@ -57,6 +82,7 @@ struct OpenSynapseMacApp: App {
         WindowGroup("OpenSynapse", id: "main") {
             ContentView()
                 .environment(model)
+                .modifier(CapturesOpenWindow())
         }
         .defaultSize(width: 1100, height: 760)
         .commands {
@@ -81,6 +107,7 @@ struct OpenSynapseMacApp: App {
                 .environment(model)
         } label: {
             Image(systemName: "computermouse")
+                .modifier(CapturesOpenWindow())
         }
     }
 }
@@ -107,12 +134,7 @@ struct MenuBarContent: View {
     }
 
     private func showMainWindow() {
-        DockPresence.show()
-        if let window = NSApp.windows.first(where: { $0.canBecomeMain && $0.identifier?.rawValue.hasPrefix("main") == true }) {
-            window.makeKeyAndOrderFront(nil)
-        } else {
-            openWindow(id: "main")
-        }
-        NSApp.activate(ignoringOtherApps: true)
+        DockPresence.openWindow = openWindow
+        DockPresence.showMainWindow()
     }
 }
