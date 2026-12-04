@@ -187,6 +187,25 @@ final class OpenRazerModel: PageModel {
         }
     }
 
+    /// False once a wireless mouse stops answering through its receiver: switched off, asleep, or
+    /// plugged in by cable, which moves it to its wired entry while the receiver stays plugged in.
+    /// Only battery devices are checked; a wired-only device leaves the list when unplugged.
+    func stillAnswers() async -> Bool {
+        guard loaded, !busy, device.has(.batteryRead) else { return true }
+        busy = true
+        defer { busy = false }
+        do {
+            let value = try await device.readBatteryOnly()
+            state.batteryPercent = value.percent ?? state.batteryPercent
+            state.charging = value.charging ?? state.charging
+            return true
+        } catch RazerError.timeout {
+            return false
+        } catch {
+            return true
+        }
+    }
+
     func applyDpi() async {
         let x = Int(dpiX.rounded())
         let y = dpiLinked ? x : Int(dpiY.rounded())

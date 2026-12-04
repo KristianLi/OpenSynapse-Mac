@@ -95,6 +95,17 @@ enum DevicePage {
         return false
     }
 
+    /// A mouse that can go quiet behind its receiver while the receiver stays plugged in.
+    var hasBattery: Bool {
+        if case .openRazer(let model) = self { return model.device.has(.batteryRead) }
+        return false
+    }
+
+    func stillAnswers() async -> Bool {
+        if case .openRazer(let model) = self { return await model.stillAnswers() }
+        return true
+    }
+
     func load() async {
         switch self {
         case .openRazer(let model): await model.load()
@@ -206,7 +217,7 @@ final class AppModel {
         var fresh: [DeviceItem] = []
         for group in DeviceDiscovery.groups(interfaces) {
             if let existing = items.first(where: { $0.id == group.key && $0.fingerprint == group.fingerprint }),
-               !existing.page.retryable {
+               !existing.page.retryable, await existing.page.stillAnswers() {
                 next.append(existing)
                 continue
             }
@@ -248,7 +259,8 @@ final class AppModel {
     }
 
     private func retryQuietDevices() async {
-        if items.contains(where: { $0.page.retryable }) { await rescan() }
+        // A rescan also drops a wireless mouse that stopped answering (see `stillAnswers`).
+        if items.contains(where: { $0.page.retryable || $0.page.hasBattery }) { await rescan() }
         for item in items {
             if case .blackShark(let model) = item.page, model.loaded, !model.busy, model.state.batteryPercent == nil {
                 await model.load()
