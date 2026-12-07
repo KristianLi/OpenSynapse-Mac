@@ -102,8 +102,18 @@ enum DevicePage {
     }
 
     func stillAnswers() async -> Bool {
-        if case .openRazer(let model) = self { return await model.stillAnswers() }
-        return true
+        switch self {
+        case .openRazer(let model): await model.stillAnswers()
+        // A read that threw (not one that timed out) means the connection broke, for example
+        // after the Mac slept; take the headset over again on a fresh connection.
+        case .blackShark(let model): model.busy || model.error == nil
+        default: true
+        }
+    }
+
+    var readFailed: Bool {
+        if case .blackShark(let model) = self { return !model.busy && model.error != nil }
+        return false
     }
 
     func load() async {
@@ -260,7 +270,7 @@ final class AppModel {
 
     private func retryQuietDevices() async {
         // A rescan also drops a wireless mouse that stopped answering (see `stillAnswers`).
-        if items.contains(where: { $0.page.retryable || $0.page.hasBattery }) { await rescan() }
+        if items.contains(where: { $0.page.retryable || $0.page.hasBattery || $0.page.readFailed }) { await rescan() }
         for item in items {
             if case .blackShark(let model) = item.page, model.loaded, !model.busy, model.state.batteryPercent == nil {
                 await model.load()

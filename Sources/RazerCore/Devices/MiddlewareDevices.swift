@@ -472,6 +472,13 @@ public final class BlackSharkDevice: @unchecked Sendable {
         try await resolveDirection()
         var state = BlackSharkState()
         state.batteryPercent = try await read(BlackSharkProtocol.batteryClass).map { Int($0[0]) }
+        if state.batteryPercent == nil {
+            // The headset went quiet (switched off, asleep or out of range). When it comes back it
+            // needs the wake sequence again, and may come back on the other link.
+            woke = false
+            directionResolved = false
+            return state
+        }
         state.charging = try await read(BlackSharkProtocol.chargingClass).map { $0[0] != 0 }
         state.sidetone = try await read(BlackSharkProtocol.sidetoneRead).map { Int($0[0]) }
         if supportsThx {
